@@ -251,7 +251,7 @@ Pada Docker Desktop, Node Exporter mengukur mesin virtual Linux milik Docker, bu
 |---|---|
 | Port 80 sudah digunakan | Ubah `HTTP_PORT` di `.env`, misalnya `8088`, dan sesuaikan `BASE_URL` menjadi `http://localhost:8088` |
 | Port 8081 sudah digunakan | Ubah port dashboard Traefik di `docker-compose.yml` |
-| Data container kosong di Grafana | Di Docker Desktop, buka **Settings > General**, nonaktifkan **Use containerd for pulling and storing images**, lalu jalankan ulang aplikasi |
+| Data container kosong di Grafana | Jalankan `docker compose logs cadvisor` dan pastikan `docker.sock` serta `containerd.sock` berhasil di-mount |
 | Sebuah layanan gagal berjalan | Periksa log dengan `docker compose logs <nama-service>` |
 
 ## Batasan

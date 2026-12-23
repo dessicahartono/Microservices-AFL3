@@ -87,7 +87,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 - node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"} * 100",
+          "expr": "max(100 - node_filesystem_avail_bytes{mountpoint=~\"/|/var/lib/docker\",fstype!~\"tmpfs|overlay|erofs\"} / node_filesystem_size_bytes{mountpoint=~\"/|/var/lib/docker\",fstype!~\"tmpfs|overlay|erofs\"} * 100)",
           "legendFormat": "Disk"
         }
       ]
