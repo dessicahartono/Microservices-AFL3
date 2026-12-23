@@ -122,6 +122,12 @@ flowchart LR
    cp .env.example .env
    ```
 
+   Untuk `PROMETHEUS_AUTH`, buat hash password dengan perintah berikut, lalu tempel hasilnya setelah `admin:` di dalam tanda kutip tunggal:
+
+   ```bash
+   openssl passwd -apr1
+   ```
+
 3. Build dan jalankan semua container:
 
    ```bash
@@ -141,7 +147,7 @@ flowchart LR
 | Aplikasi | <http://localhost> | Daftar akun baru |
 | Dashboard Traefik | <http://localhost:8081/dashboard/> | Tanpa login, hanya dari komputer lokal |
 | Grafana | <http://localhost/grafana/> | `admin` dan nilai `GRAFANA_PASSWORD` |
-| Prometheus | <http://localhost/prometheus/targets> | Basic auth, diatur di `docker-compose.yml` |
+| Prometheus | <http://localhost/prometheus/targets> | `admin` dan password yang dipakai untuk membuat `PROMETHEUS_AUTH` |
 
 ### Memindai QR dari ponsel
 

@@ -188,7 +188,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.prometheus.rule=PathPrefix(`/prometheus`)
       - traefik.http.routers.prometheus.middlewares=admin-auth
-      - traefik.http.middlewares.admin-auth.basicauth.users=admin:$$apr1$$galeri01$$LGc/VuyqlodSSJf3MNRFQ.
+      - traefik.http.middlewares.admin-auth.basicauth.users=${PROMETHEUS_AUTH}
       - traefik.http.services.prometheus.loadbalancer.server.port=9090
     restart: unless-stopped
 
