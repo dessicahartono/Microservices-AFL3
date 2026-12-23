@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galeri live</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<h1 id="title">Galeri live</h1>
+<p class="msg" id="msg"></p>
+<div class="grid" id="grid"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const code = encodeURIComponent(new URLSearchParams(location.search).get('code'));
+
+async function load() {
+  const res = await fetch('/api/gallery/' + code);
+  const data = await res.json();
+  if (!res.ok) return ($('msg').textContent = data.error);
+  $('title').textContent = data.name;
+  $('grid').replaceChildren(...data.photos.map((p) => {
+    const figure = document.createElement('figure');
+    const link = document.createElement('a');
+    link.href = `/api/gallery/${code}/full/${p.id}`;
+    const img = new Image();
+    img.src = `/api/gallery/${code}/thumb/${p.id}`;
+    link.append(img);
+    const caption = document.createElement('figcaption');
+    caption.textContent = p.guestName;
+    figure.append(link, caption);
+    return figure;
+  }));
+}
+
+// Foto baru diberitahukan lewat WebSocket, lalu daftar dimuat ulang.
+function connect() {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?code=${code}`);
+  ws.onopen = () => { $('msg').textContent = ''; load(); };
+  ws.onmessage = load;
+  ws.onclose = () => { $('msg').textContent = 'Menyambung ulang...'; setTimeout(connect, 2000); };
+}
+load();
+connect();
+</script>
+</body>
+</html>

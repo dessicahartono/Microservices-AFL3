@@ -1,0 +1,217 @@
+name: galeri-acara
+
+x-db: &db
+  DB_HOST: mysql
+  DB_NAME: ${DB_NAME}
+  DB_USER: ${DB_USER}
+  DB_PASSWORD: ${DB_PASSWORD}
+
+x-s3: &s3
+  S3_ENDPOINT: http://storage:8333
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+  S3_SECRET_KEY: ${S3_SECRET_KEY}
+
+services:
+  # 1. API Gateway
+  traefik:
+    image: traefik:v3.6
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --api.insecure=true
+      - --accesslog=true
+      - --metrics.prometheus=true
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "127.0.0.1:8081:8080" # dashboard Traefik, hanya dari laptop sendiri
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+
+  # 2. Halaman web
+  frontend:
+    build: ./frontend
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.frontend.rule=PathPrefix(`/`)
+      - traefik.http.routers.frontend.priority=1
+      - traefik.http.services.frontend.loadbalancer.server.port=80
+    restart: unless-stopped
+
+  # 3. Autentikasi
+  auth-service:
+    build: ./services/auth
+    environment:
+      <<: *db
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      mysql: { condition: service_healthy }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.auth.rule=PathPrefix(`/api/auth`)
+      - traefik.http.services.auth.loadbalancer.server.port=3000
+    restart: unless-stopped
+
+  # 4. Acara dan QR (dilindungi middleware ForwardAuth)
+  event-service:
+    build: ./services/event
+    environment:
+      <<: *db
+      BASE_URL: ${BASE_URL}
+    depends_on:
+      mysql: { condition: service_healthy }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.events.rule=PathPrefix(`/api/events`)
+      - traefik.http.routers.events.middlewares=cek-token
+      - traefik.http.middlewares.cek-token.forwardauth.address=http://auth-service:3000/api/auth/verify
+      - traefik.http.middlewares.cek-token.forwardauth.authresponseheaders=X-User-Id
+      - traefik.http.services.events.loadbalancer.server.port=3000
+    restart: unless-stopped
+
+  # 5. Upload foto
+  media-service:
+    build: ./services/media
+    environment:
+      <<: [*db, *s3]
+    depends_on:
+      mysql: { condition: service_healthy }
+      storage: { condition: service_started }
+      mosquitto: { condition: service_started }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.media.rule=PathPrefix(`/api/media`)
+      - traefik.http.services.media.loadbalancer.server.port=3000
+    restart: unless-stopped
+
+  # 6. Galeri live
+  gallery-service:
+    build: ./services/gallery
+    environment:
+      <<: [*db, *s3]
+    depends_on:
+      mysql: { condition: service_healthy }
+      storage: { condition: service_started }
+      mosquitto: { condition: service_started }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.gallery.rule=PathPrefix(`/api/gallery`) || PathPrefix(`/ws`)
+      - traefik.http.services.gallery.loadbalancer.server.port=3000
+    restart: unless-stopped
+
+  # 7. Pemroses foto
+  worker:
+    build: ./services/worker
+    environment:
+      <<: [*db, *s3]
+    depends_on:
+      mysql: { condition: service_healthy }
+      storage: { condition: service_started }
+      mosquitto: { condition: service_started }
+    restart: unless-stopped
+
+  # 8. Database
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  # 9. Penyimpanan file (S3)
+  storage:
+    image: chrislusf/seaweedfs:4.56
+    command: server -s3 -dir=/data
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+    volumes:
+      - storage-data:/data
+    restart: unless-stopped
+
+  # 10. Broker MQTT
+  mosquitto:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+    restart: unless-stopped
+
+  # 11. Monitoring host
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    restart: unless-stopped
+
+  # 12. Monitoring container
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.60.6
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=10s
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    restart: unless-stopped
+
+  # 13. Pengumpul metrik
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.external-url=/prometheus/
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.prometheus.rule=PathPrefix(`/prometheus`)
+      - traefik.http.routers.prometheus.middlewares=admin-auth
+      - traefik.http.middlewares.admin-auth.basicauth.users=admin:$$apr1$$galeri01$$LGc/VuyqlodSSJf3MNRFQ.
+      - traefik.http.services.prometheus.loadbalancer.server.port=9090
+    restart: unless-stopped
+
+  # 14. Dashboard
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.grafana.rule=PathPrefix(`/grafana`)
+      - traefik.http.services.grafana.loadbalancer.server.port=3000
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  storage-data:
+  mosquitto-data:
+  prometheus-data:
+  grafana-data:

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galeri Foto Acara</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<h1>Galeri Foto Acara</h1>
+<p class="msg" id="msg"></p>
+
+<form id="auth" class="box">
+  <h2>Login klien</h2>
+  <input id="email" type="email" placeholder="Email" required>
+  <input id="password" type="password" placeholder="Password (minimal 6)" minlength="6" required>
+  <button value="login">Masuk</button>
+  <button value="register">Daftar akun baru</button>
+</form>
+
+<div id="panel" hidden>
+  <form id="create" class="box">
+    <h2>Buat acara</h2>
+    <input id="name" placeholder="Nama acara" required>
+    <input id="quota" type="number" min="1" max="50" value="5" required>
+    <button>Buat acara dan QR</button>
+  </form>
+  <div id="events"></div>
+  <button id="logout">Keluar</button>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = sessionStorage.getItem('token');
+
+async function api(url, options = {}) {
+  options.headers = { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) };
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Terjadi kesalahan (' + res.status + ')');
+  return data;
+}
+
+async function show() {
+  $('auth').hidden = !!token;
+  $('panel').hidden = !token;
+  if (!token) return;
+  const events = await api('/api/events');
+  $('events').replaceChildren(...events.map((e) => {
+    const box = document.createElement('div');
+    box.className = 'box';
+    const title = document.createElement('h3');
+    title.textContent = `${e.name} (kuota ${e.quota} foto per tamu)`;
+    const qr = new Image();
+    qr.src = e.qr;
+    const guest = document.createElement('a');
+    guest.href = '/guest.html?code=' + e.code;
+    guest.textContent = 'Halaman tamu';
+    const live = document.createElement('a');
+    live.href = '/gallery.html?code=' + e.code;
+    live.textContent = 'Galeri live';
+    const links = document.createElement('p');
+    links.append(guest, ' | ', live);
+    box.append(title, qr, links);
+    return box;
+  }));
+}
+
+const run = (fn) => fn().catch((err) => {
+  $('msg').textContent = err.message;
+  if (err.message.startsWith('Token')) { token = null; sessionStorage.clear(); show(); }
+});
+
+$('auth').onsubmit = (ev) => {
+  ev.preventDefault();
+  run(async () => {
+    const body = JSON.stringify({ email: $('email').value, password: $('password').value });
+    if (ev.submitter.value === 'register') await api('/api/auth/register', { method: 'POST', body });
+    token = (await api('/api/auth/login', { method: 'POST', body })).token;
+    sessionStorage.setItem('token', token);
+    $('msg').textContent = '';
+    await show();
+  });
+};
+$('create').onsubmit = (ev) => {
+  ev.preventDefault();
+  run(async () => {
+    await api('/api/events', { method: 'POST', body: JSON.stringify({ name: $('name').value, quota: Number($('quota').value) }) });
+    $('name').value = '';
+    await show();
+  });
+};
+$('logout').onclick = () => { token = null; sessionStorage.clear(); show(); };
+run(show);
+</script>
+</body>
+</html>

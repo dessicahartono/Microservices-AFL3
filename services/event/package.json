@@ -1,0 +1,6 @@
+{
+  "name": "event-service",
+  "version": "1.0.0",
+  "main": "index.js",
+  "dependencies": { "express": "^4.21.2", "mysql2": "^3.11.5", "qrcode": "^1.5.4" }
+}

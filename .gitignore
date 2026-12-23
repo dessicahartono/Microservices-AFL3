@@ -1,0 +1,13 @@
+# Rahasia lokal
+.env
+.env.*
+!.env.example
+
+# Dependensi dan log
+node_modules/
+*.log
+
+# Sistem operasi dan editor
+.DS_Store
+.vscode/
+.idea/

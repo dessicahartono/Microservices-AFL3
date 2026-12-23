@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kamera tamu</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<h1>Kamera tamu</h1>
+<form id="form" class="box">
+  <input id="guestName" placeholder="Nama kamu" maxlength="50" required>
+  <input id="photo" type="file" accept="image/jpeg,image/png" capture="environment" required>
+  <button id="send">Kirim foto</button>
+</form>
+<p class="msg" id="msg"></p>
+<p><a id="live">Lihat galeri live</a></p>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const code = new URLSearchParams(location.search).get('code');
+$('live').href = '/gallery.html?code=' + encodeURIComponent(code);
+
+let guestId = localStorage.getItem('guestId');
+if (!guestId) {
+  guestId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  localStorage.setItem('guestId', guestId);
+}
+
+$('form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  $('send').disabled = true;
+  $('msg').textContent = 'Mengirim...';
+  const body = new FormData();
+  body.append('code', code);
+  body.append('guestId', guestId);
+  body.append('guestName', $('guestName').value);
+  body.append('photo', $('photo').files[0]);
+  try {
+    const res = await fetch('/api/media', { method: 'POST', body });
+    const data = await res.json().catch(() => ({}));
+    $('msg').textContent = res.ok ? `Terkirim. Sisa jatah: ${data.sisa}` : data.error || 'Upload gagal';
+    if (res.ok) $('photo').value = '';
+  } catch {
+    $('msg').textContent = 'Tidak bisa terhubung ke server';
+  }
+  $('send').disabled = false;
+};
+</script>
+</body>
+</html>
